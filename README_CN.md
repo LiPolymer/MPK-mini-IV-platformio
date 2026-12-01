@@ -21,7 +21,7 @@
 ## 环境要求
 
 - [PlatformIO](https://platformio.org/)
-- Python 3（首次运行 `tools/mpk4_flash.py` 时如缺少 `hidapi`，或在 Linux/macOS 缺少 `mido`、`python-rtmidi`，脚本会自动通过 `pip` 安装）
+- Python 3。刷写脚本会用运行它的 Python 环境通过 `pip` 安装缺失的依赖：USB HID 用 `hidapi`，Windows MIDI 用 `dynwinrt`，Linux/macOS MIDI 用 `mido` 和 `python-rtmidi`。
 
 ## 编译与烧录
 
@@ -51,13 +51,19 @@ python tools/fetch_stock.py --from-file path/to/stock_or_installer
 
 **注意：** 刷机过程会擦除 `0x06000–0x3EFFF`（包含应用区与用户预设/存储区），有需要保留的预设请提前备份。出厂序列号、滑轮校准参数以及 `0x3F000–0x3FFFF` 区域不会受影响。
 
-在 Windows 上刷机前，请先关闭正在占用 MPK mini IV 端口的 DAW 或 MIDI 软件，因为 `mpk4_flash.py` 会通过 Windows Kernel Streaming（`usbaudio.sys`）直接发送进入升级模式的 SysEx。
-
 ```sh
 pio run -e mpk4 -t upload
 # 或者直接调用刷写脚本：
 python tools/mpk4_flash.py flash .pio/build/mpk4/mpk4_app_package.bin --write
 ```
+
+#### Windows：自动进入升级模式
+
+在 Windows 11 25H2 或更新版本上，使用 x64 或 ARM64 版 CPython 3.11–3.14，直接运行上面的上传命令即可。若设备仍在应用模式，脚本会通过 Windows MIDI Services 发送升级 SysEx，并通过 USB HID 确认设备已进入 bootloader，再开始擦除。`enter-update --send` 走同一条 MIDI 路径，但不擦除或写入固件。
+
+脚本按需在运行它的 Python 环境中安装固定版本的 `dynwinrt`，并下载、校验微软的 [Windows MIDI Services 预览 SDK](https://github.com/microsoft/MIDI/releases/tag/inbox-preview-11)，将生成的绑定和原生客户端缓存在 `tools/win-midi/runtime/`。首次配置需要联网；依赖和缓存就绪后，MIDI 入口可离线使用。
+
+**手动进入（适用于所有系统）：** 如果自动进入不受支持或失败，拔掉 USB，按住 **SHIFT + UNDO** 再插回；屏幕显示 `Upgrade` 后，重跑相同的刷写命令。`midisrv` 不可用时，Windows 不会切换到 WinMM 或 Kernel Streaming。设备已在 bootloader 时直接走 USB HID，跳过 MIDI 配置；空跑两者都不使用。
 
 ### 离线检查与救砖
 
@@ -73,11 +79,11 @@ python tools/mkimage.py .pio/build/mpk4/mpk4_app_package.bin full_image.bin
 
 ```sh
 python tools/mpk4_flash.py probe               # 查看设备当前状态（'app' 或 'bootloader <版本>'）
-python tools/mpk4_flash.py enter-update --send # 发送升级 SysEx：F0 47 00 5D 74 00 00 F7
+python tools/mpk4_flash.py enter-update --send # 请求进入升级模式，不刷写固件
 python tools/mpk4_flash.py flash stock --write # 刷回 Akai 原厂固件
 ```
 
-万一自己写的固件卡死、不再响应 SysEx，只要拔掉 USB，按住 **SHIFT + UNDO** 再插回电脑，屏幕显示 `Upgrade` 后就能重刷。此外，[startup.c](lib/mpk4-bsp/src/hal/startup.c) 里的硬件异常和未处理中断也会直接重启进 Bootloader 升级模式，一般不用担心变砖。
+如果固件卡死或不响应 SysEx，请按上面的步骤手动进入升级模式。[startup.c](lib/mpk4-bsp/src/hal/startup.c) 里的硬件异常和未处理中断也会直接重启进 bootloader 升级模式，便于恢复。
 
 ## 编写自己的固件
 

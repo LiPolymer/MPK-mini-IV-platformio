@@ -21,7 +21,7 @@ The starter app in [src/main.cpp](src/main.cpp) centers `hello world!` on the `1
 ## Prerequisites
 
 - [PlatformIO](https://platformio.org/)
-- Python 3 (on first run, `tools/mpk4_flash.py` installs `hidapi` via `pip` if missing, plus `mido` and `python-rtmidi` on Linux/macOS)
+- Python 3. The flasher installs missing dependencies with `pip` in the Python environment that runs it: `hidapi` for USB HID, `dynwinrt` for Windows MIDI, or `mido` and `python-rtmidi` for Linux/macOS MIDI.
 
 ## Build and Flash
 
@@ -51,13 +51,19 @@ The verified image is cached at `~/.openmpk4/MPKminiIV_v1.41_stock.bin` (overrid
 
 **Note:** Flashing erases `0x06000–0x3EFFF`, which includes user presets and slot storage. Back up any presets you want to keep beforehand. Factory serials, wheel calibration, and `0x3F000–0x3FFFF` are preserved.
 
-On Windows, close any DAW or MIDI app holding the MPK mini IV port before flashing, as `mpk4_flash.py` sends the update-mode SysEx directly over Windows Kernel Streaming (`usbaudio.sys`).
-
 ```sh
 pio run -e mpk4 -t upload
 # or invoke the flasher directly:
 python tools/mpk4_flash.py flash .pio/build/mpk4/mpk4_app_package.bin --write
 ```
+
+#### Windows: automatic bootloader entry
+
+On Windows 11 25H2 or later with x64 or ARM64 CPython 3.11–3.14, just run the upload command above. If the device is still in application mode, the flasher sends the update SysEx through Windows MIDI Services, then confirms bootloader mode over USB HID before erasing anything. `enter-update --send` uses the same MIDI path without erasing or writing firmware.
+
+If needed, the flasher installs the pinned `dynwinrt` version in the Python environment that runs it and downloads and verifies Microsoft's [Windows MIDI Services Preview SDK](https://github.com/microsoft/MIDI/releases/tag/inbox-preview-11). The generated bindings and native client are cached in `tools/win-midi/runtime/`. Initial setup needs network access; once the dependency and cache are in place, MIDI entry can run offline. 
+
+**Manual entry (any OS):** If automatic entry is unsupported or fails, unplug USB, hold **SHIFT + UNDO**, and plug it back in. When the screen shows `Upgrade`, rerun the same flash command. Windows does not fall back to WinMM or Kernel Streaming when `midisrv` is unavailable. A device already in bootloader mode skips MIDI setup and goes straight to USB HID; dry runs skip both.
 
 ### Dry-run, standalone image, and recovery
 
@@ -73,11 +79,11 @@ Other useful flasher commands:
 
 ```sh
 python tools/mpk4_flash.py probe               # check mode ('app' or 'bootloader <ver>')
-python tools/mpk4_flash.py enter-update --send # send SysEx F0 47 00 5D 74 00 00 F7
+python tools/mpk4_flash.py enter-update --send # request upgrade mode without flashing
 python tools/mpk4_flash.py flash stock --write # restore Akai stock firmware
 ```
 
-If your firmware hangs and stops responding to SysEx, unplug USB, hold **SHIFT + UNDO**, and plug it back in until `Upgrade` shows on the display. Hard faults in [startup.c](lib/mpk4-bsp/src/hal/startup.c) also reboot straight into bootloader update mode so the board stays recoverable.
+Use manual bootloader entry above if your firmware hangs or stops responding to SysEx. Hard faults in [startup.c](lib/mpk4-bsp/src/hal/startup.c) also reboot straight into bootloader update mode so the board stays recoverable.
 
 ## Writing Your Firmware
 
